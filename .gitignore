@@ -1,0 +1,40 @@
+# Build outputs
+build/
+out/
+bin/
+obj/
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.out
+*.pdb
+
+# CMake generated files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.ninja_log
+*.ninja_deps
+compile_commands.json
+
+# Dependency fetch/build folders
+_deps/
+
+# Editor / IDE files
+.vscode/
+.vs/
+.idea/
+*.user
+*.suo
+*.code-workspace
+imgui.ini
+
+# OS-specific
+.DS_Store
+Thumbs.db
