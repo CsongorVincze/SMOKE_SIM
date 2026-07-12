@@ -16,6 +16,7 @@
 const unsigned int SCR_WIDTH = 800;
 const unsigned int SCR_HEIGHT = 800;
 const int GRID_N = 10; // smaller grid, bigger cells
+float vectorScale = 0.002f; // Global so mouse callback can see it
 
 // Globals for user input
 float lastX = SCR_WIDTH / 2.0f;
@@ -67,7 +68,8 @@ void cursor_position_callback(GLFWwindow* window, double xpos, double ypos) {
         float originY = dragIsVelX ? (dragCellY + 0.5f) : dragCellY;
         
         // Multiplier translates screen movement into velocity units
-        float dragSensitivity = 10.0f; 
+        // Match sensitivity exactly to vectorScale so the arrow tip follows the mouse!
+        float dragSensitivity = 1.0f / (GRID_N * vectorScale); 
         
         if (dragIsVelX) {
             grid.vel_X[dragCellX * GRID_N + dragCellY] = (gx - originX) * dragSensitivity;
@@ -76,29 +78,50 @@ void cursor_position_callback(GLFWwindow* window, double xpos, double ypos) {
         }
     } else {
         // Find which vector face we are hovering over
-        float minDist = 0.3f; // Snap radius in grid units
+        float minDist = 0.4f; // Slightly larger snap radius for easier grabbing
         hoveredCellX = -1; 
         hoveredCellY = -1;
         
-        // Check closest X-face (vertical edges)
-        int cx = (int)(gx + 0.5f);
-        int cy = (int)gy;
-        if (cx >= 0 && cx < GRID_N && cy >= 0 && cy < GRID_N) {
-            float dist = std::sqrt(std::pow(gx - cx, 2) + std::pow(gy - (cy + 0.5f), 2));
-            if (dist < minDist) {
-                minDist = dist;
-                hoveredCellX = cx; hoveredCellY = cy; isHoveredVelX = true;
-            }
-        }
-        
-        // Check closest Y-face (horizontal edges)
-        cx = (int)gx;
-        cy = (int)(gy + 0.5f);
-        if (cx >= 0 && cx < GRID_N && cy >= 0 && cy < GRID_N) {
-            float dist = std::sqrt(std::pow(gx - (cx + 0.5f), 2) + std::pow(gy - cy, 2));
-            if (dist < minDist) {
-                minDist = dist;
-                hoveredCellX = cx; hoveredCellY = cy; isHoveredVelX = false;
+        // Check all vectors to see if we are hovering over their line segments
+        for (int y = 0; y < GRID_N; y++) {
+            for (int x = 0; x < GRID_N; x++) {
+                // --- Check vel_X ---
+                float originXx = x;
+                float originXy = y + 0.5f;
+                float vx = grid.vel_X[x * GRID_N + y];
+                float endXx = originXx + (vx * vectorScale * GRID_N);
+                
+                float min_xx = std::min(originXx, endXx);
+                float max_xx = std::max(originXx, endXx);
+                
+                float distX = 0.0f;
+                if (gx < min_xx) distX = std::sqrt(std::pow(gx - min_xx, 2) + std::pow(gy - originXy, 2));
+                else if (gx > max_xx) distX = std::sqrt(std::pow(gx - max_xx, 2) + std::pow(gy - originXy, 2));
+                else distX = std::abs(gy - originXy); // Mouse is along the body of the arrow
+
+                if (distX < minDist) {
+                    minDist = distX;
+                    hoveredCellX = x; hoveredCellY = y; isHoveredVelX = true;
+                }
+                
+                // --- Check vel_Y ---
+                float originYx = x + 0.5f;
+                float originYy = y;
+                float vy = grid.vel_Y[x * GRID_N + y];
+                float endYy = originYy + (vy * vectorScale * GRID_N);
+                
+                float min_yy = std::min(originYy, endYy);
+                float max_yy = std::max(originYy, endYy);
+                
+                float distY = 0.0f;
+                if (gy < min_yy) distY = std::sqrt(std::pow(gx - originYx, 2) + std::pow(gy - min_yy, 2));
+                else if (gy > max_yy) distY = std::sqrt(std::pow(gx - originYx, 2) + std::pow(gy - max_yy, 2));
+                else distY = std::abs(gx - originYx); // Mouse is along the body of the arrow
+                
+                if (distY < minDist) {
+                    minDist = distY;
+                    hoveredCellX = x; hoveredCellY = y; isHoveredVelX = false;
+                }
             }
         }
     }
@@ -126,6 +149,34 @@ unsigned int compileShader(const char* vertexPath, const char* fragmentPath) {
     
     glDeleteShader(vertex); glDeleteShader(fragment);
     return id;
+}
+
+// Helper to push line and arrowhead vertices
+void pushArrow(std::vector<float>& lines, float startX, float startY, float endX, float endY, bool isX) {
+    lines.push_back(startX); lines.push_back(startY);
+    lines.push_back(endX);   lines.push_back(endY);
+    
+    float dx = endX - startX;
+    float dy = endY - startY;
+    float len = std::sqrt(dx*dx + dy*dy);
+    
+    // Only draw arrowhead if the vector has a significant length
+    if (len > 0.001f) {
+        float arrowLen = std::min(0.015f, len * 0.3f);
+        if (isX) {
+            float dir = (dx > 0) ? 1.0f : -1.0f;
+            lines.push_back(endX); lines.push_back(endY);
+            lines.push_back(endX - dir * arrowLen * 0.866f); lines.push_back(endY + arrowLen * 0.5f);
+            lines.push_back(endX); lines.push_back(endY);
+            lines.push_back(endX - dir * arrowLen * 0.866f); lines.push_back(endY - arrowLen * 0.5f);
+        } else {
+            float dir = (dy > 0) ? 1.0f : -1.0f;
+            lines.push_back(endX); lines.push_back(endY);
+            lines.push_back(endX + arrowLen * 0.5f); lines.push_back(endY - dir * arrowLen * 0.866f);
+            lines.push_back(endX); lines.push_back(endY);
+            lines.push_back(endX - arrowLen * 0.5f); lines.push_back(endY - dir * arrowLen * 0.866f);
+        }
+    }
 }
 
 // Update viewport when window is resized
@@ -198,8 +249,8 @@ int main()
     glGenBuffers(1, &linesVBO);
     glBindVertexArray(linesVAO);
     glBindBuffer(GL_ARRAY_BUFFER, linesVBO);
-    // Allocate enough memory for max possible lines (2 vertices per cell, 2 floats per vertex)
-    glBufferData(GL_ARRAY_BUFFER, GRID_N * GRID_N * 2 * 2 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
+    // Allocate generous memory for arrows (main line + arrowheads = 6 vertices), grid lines, points
+    glBufferData(GL_ARRAY_BUFFER, GRID_N * GRID_N * 40 * sizeof(float), NULL, GL_DYNAMIC_DRAW);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
@@ -207,9 +258,11 @@ int main()
     // Simulation parameters for ImGui
     bool showVectors = true; // Default to true now!
     bool showDivergence = false;
+    bool showPressure = false;
+    float divSensitivity = 0.01f; // User adjustable sensitivity
+    float pressSensitivity = 1.0f; // User adjustable sensitivity for pressure
     float simViscosity = 0.0f;
     float simDiffusion = 0.0f;
-    float vectorScale = 0.002f; // Much smaller default scale so vectors aren't huge!
     float neonColor[3] = { 0.0f, 1.0f, 0.5f }; // Sebastian Lague style color
 
     // 4. Render Loop
@@ -236,6 +289,9 @@ int main()
         ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / ImGui::GetIO().Framerate, ImGui::GetIO().Framerate);
         ImGui::Checkbox("Show Velocity Vectors", &showVectors);
         ImGui::Checkbox("Show Divergence", &showDivergence);
+        ImGui::Checkbox("Show Pressure", &showPressure);
+        ImGui::SliderFloat("Div Sensitivity", &divSensitivity, 0.001f, 0.1f, "%.4f");
+        ImGui::SliderFloat("Press Sensitivity", &pressSensitivity, 0.01f, 2.0f, "%.4f");
         ImGui::SliderFloat("Vector Scale", &vectorScale, 0.0001f, 0.05f, "%.4f"); // Adjustable scale!
         ImGui::ColorEdit3("Smoke Color", neonColor);
         ImGui::SliderFloat("Viscosity", &simViscosity, 0.0f, 1.0f);
@@ -258,10 +314,19 @@ int main()
         if (showDivergence) {
             grid.calc_div(); // Call the user's divergence calculation!
             
+            ImDrawList* drawList = ImGui::GetForegroundDrawList();
+            int winWidth, winHeight;
+            glfwGetWindowSize(window, &winWidth, &winHeight);
+            
             for (int y = 0; y < grid.getHeight(); y++) {
                 for (int x = 0; x < grid.getWidth(); x++) {
                     
                     float divergence = grid.div[x * grid.getWidth() + y]; // Read from the user's div array
+                    
+                    float px = (float)x / grid.getWidth();
+                    float py = (float)y / grid.getHeight();
+                    float pw = 1.0f / grid.getWidth();
+                    float ph = 1.0f / grid.getHeight();
                     
                     if (std::abs(divergence) > 0.001f) {
                         // Red for positive (expansion/source), Blue for negative (compression/sink)
@@ -269,13 +334,8 @@ int main()
                         float b = divergence < 0.0f ? 1.0f : 0.0f;
                         
                         // Map magnitude to brightness
-                        float intensity = std::min(std::abs(divergence) * 0.1f, 1.0f); // Adjust 0.1f multiplier if it's too bright or dim
+                        float intensity = std::min(std::abs(divergence) * divSensitivity, 1.0f);
                         glUniform3f(colorLoc, r * intensity, 0.0f, b * intensity);
-                        
-                        float px = (float)x / grid.getWidth();
-                        float py = (float)y / grid.getHeight();
-                        float pw = 1.0f / grid.getWidth();
-                        float ph = 1.0f / grid.getHeight();
                         
                         float quad[12] = {
                             px, py,           px + pw, py,      px, py + ph,     // Triangle 1
@@ -284,6 +344,63 @@ int main()
                         glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
                         glDrawArrays(GL_TRIANGLES, 0, 6);
                     }
+                    
+                    // Draw divergence text in center of cell
+                    float screenX = (px + pw * 0.5f) * winWidth;
+                    float screenY = (1.0f - (py + ph * 0.5f)) * winHeight; // OpenGL Y is bottom-up
+                    
+                    char textBuf[32];
+                    snprintf(textBuf, sizeof(textBuf), "%.2f", divergence);
+                    ImVec2 textSize = ImGui::CalcTextSize(textBuf);
+                    
+                    // Dim the text if it's 0 to reduce clutter
+                    ImU32 textColor = (std::abs(divergence) > 0.001f) ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 150, 150, 150);
+                    drawList->AddText(ImVec2(screenX - textSize.x * 0.5f, screenY - textSize.y * 0.5f), textColor, textBuf);
+                }
+            }
+        }
+        
+        // --- 4f. Draw Pressure ---
+        if (showPressure && !showDivergence) { // Don't draw both at the same time!
+            grid.update_pressure(); // Call the user's pressure update calculation!
+            
+            ImDrawList* drawList = ImGui::GetForegroundDrawList();
+            int winWidth, winHeight;
+            glfwGetWindowSize(window, &winWidth, &winHeight);
+            
+            for (int y = 0; y < grid.getHeight(); y++) {
+                for (int x = 0; x < grid.getWidth(); x++) {
+                    
+                    float p = grid.pressure[x * grid.getWidth() + y]; 
+                    
+                    float px = (float)x / grid.getWidth();
+                    float py = (float)y / grid.getHeight();
+                    float pw = 1.0f / grid.getWidth();
+                    float ph = 1.0f / grid.getHeight();
+                    
+                    if (std::abs(p) > 0.001f) {
+                        // Map pressure magnitude to green brightness
+                        float intensity = std::min(std::abs(p) * pressSensitivity, 1.0f);
+                        glUniform3f(colorLoc, 0.0f, intensity, 0.0f);
+                        
+                        float quad[12] = {
+                            px, py,           px + pw, py,      px, py + ph,     // Triangle 1
+                            px + pw, py,      px + pw, py + ph, px, py + ph      // Triangle 2
+                        };
+                        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
+                        glDrawArrays(GL_TRIANGLES, 0, 6);
+                    }
+                    
+                    // Draw pressure text in center of cell
+                    float screenX = (px + pw * 0.5f) * winWidth;
+                    float screenY = (1.0f - (py + ph * 0.5f)) * winHeight; // OpenGL Y is bottom-up
+                    
+                    char textBuf[32];
+                    snprintf(textBuf, sizeof(textBuf), "%.2f", p);
+                    ImVec2 textSize = ImGui::CalcTextSize(textBuf);
+                    
+                    ImU32 textColor = (std::abs(p) > 0.001f) ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 150, 150, 150);
+                    drawList->AddText(ImVec2(screenX - textSize.x * 0.5f, screenY - textSize.y * 0.5f), textColor, textBuf);
                 }
             }
         }
@@ -294,6 +411,7 @@ int main()
             std::vector<float> xVelLines;
             std::vector<float> yVelLines;
             std::vector<float> hoveredLines; // White lines for hover feedback
+            std::vector<float> vectorOrigins; // Points at origins
             
             // 1. Generate Grid Lines
             for (int i = 0; i <= grid.getWidth(); i++) {
@@ -313,36 +431,30 @@ int main()
                     float vx = grid.vel_X[x * grid.getWidth() + y]; 
                     float vy = grid.vel_Y[x * grid.getWidth() + y];
                     
-                    // Always draw X vectors so you can grab them (even if length 0)
+                    // X vectors
                     float startX = (float)x / grid.getWidth();
                     float startY = ((float)y + 0.5f) / grid.getHeight();
                     float endX = startX + (vx * vectorScale);
-                    // If length is very small, draw a tiny tick so it's visible to click on
-                    if (std::abs(vx * vectorScale) < 0.01f) endX = startX + 0.01f;
+                    vectorOrigins.push_back(startX); vectorOrigins.push_back(startY);
                     
                     if ((hoveredCellX == x && hoveredCellY == y && isHoveredVelX) || 
                         (isDraggingVector && dragCellX == x && dragCellY == y && dragIsVelX)) {
-                        hoveredLines.push_back(startX); hoveredLines.push_back(startY);
-                        hoveredLines.push_back(endX);   hoveredLines.push_back(startY);
+                        pushArrow(hoveredLines, startX, startY, endX, startY, true);
                     } else {
-                        xVelLines.push_back(startX); xVelLines.push_back(startY);
-                        xVelLines.push_back(endX);   xVelLines.push_back(startY);
+                        pushArrow(xVelLines, startX, startY, endX, startY, true);
                     }
                     
-                    // Always draw Y vectors
+                    // Y vectors
                     float startY_x = ((float)x + 0.5f) / grid.getWidth();
                     float startY_y = (float)y / grid.getHeight();
                     float endY_y = startY_y + (vy * vectorScale);
-                    // Minimum length tick
-                    if (std::abs(vy * vectorScale) < 0.01f) endY_y = startY_y + 0.01f;
+                    vectorOrigins.push_back(startY_x); vectorOrigins.push_back(startY_y);
                     
                     if ((hoveredCellX == x && hoveredCellY == y && !isHoveredVelX) || 
                         (isDraggingVector && dragCellX == x && dragCellY == y && !dragIsVelX)) {
-                        hoveredLines.push_back(startY_x); hoveredLines.push_back(startY_y);
-                        hoveredLines.push_back(startY_x); hoveredLines.push_back(endY_y);
+                        pushArrow(hoveredLines, startY_x, startY_y, startY_x, endY_y, false);
                     } else {
-                        yVelLines.push_back(startY_x); yVelLines.push_back(startY_y);
-                        yVelLines.push_back(startY_x); yVelLines.push_back(endY_y);
+                        pushArrow(yVelLines, startY_x, startY_y, startY_x, endY_y, false);
                     }
                 }
             }
@@ -351,6 +463,8 @@ int main()
             glUniform3f(colorLoc, 0.2f, 0.2f, 0.2f);
             glBufferSubData(GL_ARRAY_BUFFER, 0, gridLines.size() * sizeof(float), gridLines.data());
             glDrawArrays(GL_LINES, 0, gridLines.size() / 2);
+
+            glLineWidth(2.0f); // Make arrows thicker!
 
             // Draw X Velocities (Red)
             if (!xVelLines.empty()) {
@@ -372,6 +486,16 @@ int main()
                 glBufferSubData(GL_ARRAY_BUFFER, 0, hoveredLines.size() * sizeof(float), hoveredLines.data());
                 glDrawArrays(GL_LINES, 0, hoveredLines.size() / 2);
             }
+
+            // Draw origins as dots so zero-length vectors are visible and clickable
+            if (!vectorOrigins.empty()) {
+                glPointSize(4.0f);
+                glUniform3f(colorLoc, 0.6f, 0.6f, 0.6f); // Light gray dots
+                glBufferSubData(GL_ARRAY_BUFFER, 0, vectorOrigins.size() * sizeof(float), vectorOrigins.data());
+                glDrawArrays(GL_POINTS, 0, vectorOrigins.size() / 2);
+            }
+            
+            glLineWidth(1.0f); // Reset line width
         }
 
         // Render ImGui

@@ -7,6 +7,8 @@ private:
     int width;
     int height;
     float dt;
+    float w; // how long is a cell
+    float rho; // the density of the whole system
 
     // Returns the 1D index of the 2D cell coordinate
     int IX(int x, int y) const {
@@ -27,6 +29,10 @@ public:
 
     std::vector<float> div;
 
+    std::vector<float> pressure;
+
+    std::vector<bool> IsSolid;
+
     // Constructor - allocates memory for the vectors based on grid size
     Grid(int width, int height, float dt);
 
@@ -34,7 +40,9 @@ public:
     void add_velocity(int x, int y, float X_amount, float Y_amount);
 
     void calc_div(); // calculates the div of each cell
+    void update_pressure();
     int boundary_check( int a );
+
 
     // Useful getters for the rendering later
     int getWidth() const { return width; }
