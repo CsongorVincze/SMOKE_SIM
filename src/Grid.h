@@ -25,11 +25,16 @@ public:
     std::vector<float> prev_vel_X;
     std::vector<float> prev_vel_Y;
 
+    std::vector<float> div;
+
     // Constructor - allocates memory for the vectors based on grid size
     Grid(int width, int height, float dt);
 
     void add_density(int x, int y, float amount);
     void add_velocity(int x, int y, float X_amount, float Y_amount);
+
+    void calc_div(); // calculates the div of each cell
+    int boundary_check( int a );
 
     // Useful getters for the rendering later
     int getWidth() const { return width; }

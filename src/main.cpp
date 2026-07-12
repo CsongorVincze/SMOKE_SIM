@@ -206,6 +206,7 @@ int main()
 
     // Simulation parameters for ImGui
     bool showVectors = true; // Default to true now!
+    bool showDivergence = false;
     float simViscosity = 0.0f;
     float simDiffusion = 0.0f;
     float vectorScale = 0.002f; // Much smaller default scale so vectors aren't huge!
@@ -234,6 +235,7 @@ int main()
         ImGui::Begin("Simulation Controls");
         ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / ImGui::GetIO().Framerate, ImGui::GetIO().Framerate);
         ImGui::Checkbox("Show Velocity Vectors", &showVectors);
+        ImGui::Checkbox("Show Divergence", &showDivergence);
         ImGui::SliderFloat("Vector Scale", &vectorScale, 0.0001f, 0.05f, "%.4f"); // Adjustable scale!
         ImGui::ColorEdit3("Smoke Color", neonColor);
         ImGui::SliderFloat("Viscosity", &simViscosity, 0.0f, 1.0f);
@@ -246,7 +248,47 @@ int main()
         // TODO: Bind the smokeTexture to GL_TEXTURE0
         // TODO: Bind quadVAO and glDrawElements / glDrawArrays
 
-        // --- 4e. Draw Velocity Vectors (MAC Grid Style) ---
+        // Prepare line shader (used for both lines and colored quads)
+        glUseProgram(lineShader);
+        glBindVertexArray(linesVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, linesVBO);
+        int colorLoc = glGetUniformLocation(lineShader, "lineColor");
+
+        // --- 4e. Draw Divergence (MAC Grid Style) ---
+        if (showDivergence) {
+            grid.calc_div(); // Call the user's divergence calculation!
+            
+            for (int y = 0; y < grid.getHeight(); y++) {
+                for (int x = 0; x < grid.getWidth(); x++) {
+                    
+                    float divergence = grid.div[x * grid.getWidth() + y]; // Read from the user's div array
+                    
+                    if (std::abs(divergence) > 0.001f) {
+                        // Red for positive (expansion/source), Blue for negative (compression/sink)
+                        float r = divergence > 0.0f ? 1.0f : 0.0f;
+                        float b = divergence < 0.0f ? 1.0f : 0.0f;
+                        
+                        // Map magnitude to brightness
+                        float intensity = std::min(std::abs(divergence) * 0.1f, 1.0f); // Adjust 0.1f multiplier if it's too bright or dim
+                        glUniform3f(colorLoc, r * intensity, 0.0f, b * intensity);
+                        
+                        float px = (float)x / grid.getWidth();
+                        float py = (float)y / grid.getHeight();
+                        float pw = 1.0f / grid.getWidth();
+                        float ph = 1.0f / grid.getHeight();
+                        
+                        float quad[12] = {
+                            px, py,           px + pw, py,      px, py + ph,     // Triangle 1
+                            px + pw, py,      px + pw, py + ph, px, py + ph      // Triangle 2
+                        };
+                        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quad), quad);
+                        glDrawArrays(GL_TRIANGLES, 0, 6);
+                    }
+                }
+            }
+        }
+
+        // --- 4f. Draw Velocity Vectors ---
         if (showVectors) {
             std::vector<float> gridLines;
             std::vector<float> xVelLines;
@@ -304,12 +346,6 @@ int main()
                     }
                 }
             }
-
-            // Setup shader and buffer
-            glUseProgram(lineShader);
-            glBindVertexArray(linesVAO);
-            glBindBuffer(GL_ARRAY_BUFFER, linesVBO);
-            int colorLoc = glGetUniformLocation(lineShader, "lineColor");
 
             // Draw Grid Lines (Dark Gray)
             glUniform3f(colorLoc, 0.2f, 0.2f, 0.2f);
